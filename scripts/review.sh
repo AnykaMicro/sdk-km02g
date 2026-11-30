@@ -35,8 +35,9 @@ files() {
 }
 none() {    # none <ERE> [path filter ERE to skip]: no tracked text file matches
     local hits
-    hits=$(files | grep -Ev "${2:-^$}" | tr '\n' '\0' | xargs -0 grep -nIE "$1" 2>/dev/null)
-    [ -z "$hits" ] || { echo "$hits" | head -5 | sed 's/^/      /'; return 1; }
+    # Reports are visible in CI. Report file paths without copying matched text.
+    hits=$(files | grep -Ev "${2:-^$}" | tr '\n' '\0' | xargs -0 grep -lIE -e "$1" 2>/dev/null)
+    [ -z "$hits" ] || { printf '%s\n' "$hits" | head -5 | sed 's/^/      /'; return 1; }
 }
 
 echo "== Source checks ($(git rev-parse --short HEAD 2>/dev/null || echo 'no git'))"
@@ -47,6 +48,8 @@ check "R1.2 Wi-Fi files hold placeholders only" none '^[[:space:]]*(psk|wpa_pass
 check "R1.3 no 172.16.0.0/12 lab address" none '\b172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+\b' '^REVIEW\.md$|^scripts/review\.sh$'
 check "R1.4 no hard-coded default AP passphrase" none '"12345678"' '^REVIEW\.md$|^scripts/review\.sh$'
 check "R1.5 log calls never print a password" none '\b(log_[a-z_]+|printf|PRINT)[[:space:]]*\(.*(pass:|password[^_]|psk)[^)]*%s'
+
+check "R1.6 no private key headers in tracked files" none '-----BEGIN ([[:alnum:] -]+ )?PRIVATE KEY( BLOCK)?-----|^PuTTY-User-Key-File-(2|3):' '^scripts/review\.sh$'
 
 # R2 Clean-room USB webcam: nothing derived from the GPL uvc-gadget code
 check "R2.1 no uvc.c, uvc.h or kernel list.h" bash -c '! git ls-files 2>/dev/null | grep -qE "(^|/)(uvc\.[ch]|list\.h)$"'
