@@ -10,10 +10,27 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2018-2026 Guangzhou Anyka Microelectronics Co., Ltd."
 SPDX-License-Identifier = "Apache-2.0"
 
-# Ramdisk files from V1.00: init and OTA scripts, /etc files and etc/format_tool
-# (an Anyka binary kept unchanged; its origin is still to be confirmed)
+# Ramdisk configuration and scripts from V1.00. The format_tool binary
+# has a separate pending provenance and licence item in THIRD_PARTY_NOTICES.md.
 [[annotations]]
-path = ["rootfs/skeleton/**"]
+path = [
+    "rootfs/skeleton/etc/.gitkeep",
+    "rootfs/skeleton/etc/TZ",
+    "rootfs/skeleton/etc/Version",
+    "rootfs/skeleton/etc/fstab",
+    "rootfs/skeleton/etc/group",
+    "rootfs/skeleton/etc/host.conf",
+    "rootfs/skeleton/etc/hosts",
+    "rootfs/skeleton/etc/init.d/**",
+    "rootfs/skeleton/etc/inittab",
+    "rootfs/skeleton/etc/*.conf",
+    "rootfs/skeleton/etc/passwd",
+    "rootfs/skeleton/etc/profile",
+    "rootfs/skeleton/etc/services",
+    "rootfs/skeleton/etc/shadow",
+    "rootfs/skeleton/etc/sysconfig/**",
+    "rootfs/skeleton/sbin/**",
+]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2018-2026 Guangzhou Anyka Microelectronics Co., Ltd."
 SPDX-License-Identifier = "Apache-2.0"

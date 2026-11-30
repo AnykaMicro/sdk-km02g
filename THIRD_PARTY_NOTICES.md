@@ -1,6 +1,6 @@
 # Third-party notices
 
-Unless a file says otherwise, everything in this repository, including the prebuilt libraries in `platform/lib`, is Copyright (C) Guangzhou Anyka Microelectronics Co., Ltd. and licensed under the [Apache License 2.0](LICENSE).
+Copyright (C) Guangzhou Anyka Microelectronics Co., Ltd. in the original material it owns. The [Apache License 2.0](LICENSE) covers the original Anyka source, scripts and configuration subject to file-specific notices. Prebuilt libraries and other binary assets also contain components with the terms and open items below.
 
 This file lists the third-party software that the SDK contains or distributes, and the licence obligations that come with it.
 
@@ -12,7 +12,9 @@ This file lists the third-party software that the SDK contains or distributes, a
 | Kiss FFT (as bundled with SpeexDSP) | `libakaudiofilter` | BSD-3-Clause |
 | cJSON (symbols renamed `ak_cJSON*`) | `libplat_dbg` | MIT |
 
-Both licences require their copyright notice and licence text to accompany binary redistributions.
+BSD-3-Clause and MIT require their copyright notice and licence text to accompany binary redistributions.
+
+`libakcrydetect.a` contains a `kiss_fft.c` source reference and renamed FFT implementation symbols. The exact source revision and applicable notices for this copy need confirmation.
 
 ### Speex / SpeexDSP
 
@@ -98,6 +100,18 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+
+### MP3 libraries
+
+Both `platform/lib/libakmp3.a` and `platform/lib/libakmp3.so` define MAD decoder
+symbols, including `mad_frame_decode`, `mad_layer_III` and `mad_synth_frame`,
+alongside Anyka MP3 entry points. [Underbit Technologies describes the GPL
+version 2 and commercial licensing options for MAD](https://www.underbit.com/products/mad/).
+Record the exact MAD revision, modifications and the applicable distribution
+grant for these combined files. If distributing under the GPL, supply the
+applicable notices and complete corresponding source for the covered build.
+Release packages can omit these MP3 libraries and disable the dependent code
+paths while the rights and source records are pending.
 
 ## 2. GitHub Release assets (not in git)
 
