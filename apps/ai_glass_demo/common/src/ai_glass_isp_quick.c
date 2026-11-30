@@ -38,7 +38,7 @@ AK_S32 isp_quick_fd = -1;
 int ai_glass_isp_quick_init()
 {
 	// get quick_start fd
-    isp_quick_fd = open("/dev/quick_start", O_RDWR, 0);
+    isp_quick_fd = open("/dev/quick_start", O_RDWR | O_CLOEXEC);
 	if (isp_quick_fd < 0)
     {
         log_error_app("open isp quick start device fail, run on normal mode\n");

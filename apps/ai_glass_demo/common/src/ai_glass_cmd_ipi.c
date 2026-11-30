@@ -23,6 +23,7 @@
 
 #define get_cmd(cmd) (cmd & 0x7f)
 #define SHARE_SIZE (900 * 1024) // SHARE_SIZE MAX 960K
+#define FILE_NAME_SIZE 128
 
 
 extern AK_S32 isp_quick_fd;
@@ -123,15 +124,7 @@ int set_glass_info_v4_notify(unsigned int cmd, char *parameter, unsigned int par
     {
         log_info_app("set ak_glass info failed\n");
     }
-    //log_debug_app("notify cmd:%#x, param_len:%d\n", local_glass_info.cmd, local_glass_info.param_len);
-    char msg[256] = {0};
-    sprintf(msg, "[linux->ipi] notify cmd:0x%02x, param_len:%d, parameter:", local_glass_info.cmd, local_glass_info.param_len);
-    if (parameter && param_len > 0) {
-        for (unsigned int i = 0; i < param_len && i < 32; ++i) {
-            sprintf(msg+strlen(msg), " 0x%02X", (unsigned char)parameter[i]);
-        }
-    }
-    printf("%s\n", msg);
+    log_debug_app("[linux->ipi] notify cmd:0x%02x, param_len:%u\n", local_glass_info.cmd, local_glass_info.param_len);
 
     return 0;
 }
@@ -172,20 +165,32 @@ int set_glass_info_v4(unsigned int cmd, char *parameter, unsigned int param_len)
     {
         log_error_app("set ak_glass info failed\n");
     }
-    char msg[256] = {0};
-    sprintf(msg, "[linux->ipi] ACK cmd:0x%02x, param_len:%d, parameter:", local_glass_info.cmd, local_glass_info.param_len);
-    if (parameter && param_len > 0) {
-        for (unsigned int i = 0; i < param_len && i < 32; ++i) {
-            sprintf(msg+strlen(msg), " 0x%02X", (unsigned char)parameter[i]);
-        }
-    }
-    printf("%s\n", msg);
+    log_debug_app("[linux->ipi] ACK cmd:0x%02x, param_len:%u\n", local_glass_info.cmd, local_glass_info.param_len);
 
 
     return 0;
 }
 
 
+
+static int file_command_length_valid(const quick_glass_info_t *info)
+{
+    switch (get_cmd(info->cmd))
+    {
+    case IPI_FASTSYS_FILE_OPEN:
+        return info->param_len > sizeof(int32_t) &&
+               info->param_len < sizeof(int32_t) + FILE_NAME_SIZE;
+    case IPI_FASTSYS_FILE_SEEK:
+        return info->param_len >= 2 * sizeof(int32_t) &&
+               info->param_len <= sizeof(info->parameter);
+    case IPI_FASTSYS_FILE_READ:
+    case IPI_FASTSYS_FILE_WRITE:
+        /* The payload length applies to the shared mapping. */
+        return info->param_len <= SHARE_SIZE;
+    default:
+        return 1;
+    }
+}
 
 /**
  * @brief Command acquisition thread function
@@ -200,7 +205,7 @@ static void *command_thread_func(void *arg)
     int ret = 0, result = 0;
     char *shared_mem = NULL;
 	quick_glass_info_t glass_info = {0};
-	char file_name[128] = {0};
+	char file_name[FILE_NAME_SIZE] = {0};
 	int glass_file_has = 0, glass_try_cnt = 0;
 
     while (!command_thread_exit)
@@ -244,28 +249,29 @@ UPDATE_GLASS_INFO:
 
         if (is_file_cmd(glass_info.cmd))
         {
+            if (!file_command_length_valid(&glass_info))
+            {
+                log_error_app("Rejected file command 0x%02x with invalid length %u\n", glass_info.cmd, glass_info.param_len);
+                /* An all-zero four-byte result is the existing failure response. */
+                memset(glass_info.parameter, 0, sizeof(glass_info.parameter));
+                glass_info.param_len = sizeof(int32_t);
+                if (ioctl(glass_fd, SET_GLASS_INFO, &glass_info) < 0)
+                    log_error_app("Cannot acknowledge invalid file command\n");
+                goto UPDATE_GLASS_INFO;
+            }
             if (get_cmd(glass_info.cmd) == IPI_FASTSYS_FILE_OPEN && (glass_cur_cmd != IPI_FASTSYS_FILE_OPEN))
             {
                 wait_for_sdnand(BT_CMD_PHOTO);
                 glass_cur_cmd = IPI_FASTSYS_FILE_OPEN;
                 memset(file_name, 0, sizeof(file_name));
-                // 4 bytes of open flags precede the name; param_len < 4 leaves the name empty (rejected below)
-                size_t name_len = glass_info.param_len < 4 ? 0 : glass_info.param_len - 4;
-                if (name_len > sizeof(file_name) - 1)
-                    name_len = sizeof(file_name) - 1;
-                memcpy(file_name, ((char *)glass_info.parameter + 4), name_len);
-                int open_flag = *((int *)glass_info.parameter);
-                // printf("data:0x%02x %02x %02x %02x %02x %02x %02x %02x\n",
-                //*((char *)glass_info.parameter+0), *((char *)glass_info.parameter+1), *((char *)glass_info.parameter+2), *((char *)glass_info.parameter+3),
-                //*((char *)glass_info.parameter+4), *((char *)glass_info.parameter+5), *((char *)glass_info.parameter+6), *((char *)glass_info.parameter+7)
-                //);
-                log_info_app("open :%s, flag:0x%x \n", file_name, open_flag);
-                if (file_name && file_name[0])
+                int32_t open_flag;
+                memcpy(&open_flag, glass_info.parameter, sizeof(open_flag));
+                size_t name_len = glass_info.param_len - sizeof(open_flag);
+                memcpy(file_name, glass_info.parameter + sizeof(open_flag), name_len);
+                if (file_name[0])
                 {
-                    // glass_save_fp = fopen(file_name, open_flag);
-                    // printf("open ok glass_save_fp :%p\n", glass_save_fp);
-                    glass_save_fp = open(file_name, open_flag, 0755);
-                    log_info_app("open %s glass_save_fp :%d\n", file_name, glass_save_fp);
+                    glass_save_fp = open(file_name, open_flag | O_CLOEXEC, 0755);
+                    log_info_app("File open returned descriptor %d\n", glass_save_fp);
                     memset((char *)&glass_info.parameter, 0, glass_info.param_len);
                     if (glass_save_fp >= 0)
                         ret = 1;
@@ -285,11 +291,12 @@ UPDATE_GLASS_INFO:
                 glass_cur_cmd = IPI_FASTSYS_FILE_SEEK;
                 if (glass_save_fp >= 0)
                 {
-                    int whence = *((int *)glass_info.parameter);
-                    int off_set = *((int *)glass_info.parameter + 1);
-                    log_info_app("off_set:%d, whence:%d\n", off_set, whence);
+                    int32_t whence;
+                    int32_t off_set;
+                    memcpy(&whence, glass_info.parameter, sizeof(whence));
+                    memcpy(&off_set, glass_info.parameter + sizeof(whence), sizeof(off_set));
                     ret = lseek(glass_save_fp, off_set, whence);
-                    log_info_app("lseek %d ret:%d\n", whence, ret);
+                    log_info_app("File seek returned %d\n", ret);
                 }
                 else
                 {
@@ -304,7 +311,7 @@ UPDATE_GLASS_INFO:
                 if (glass_save_fp >= 0)
                 {
                     close(glass_save_fp);
-                    log_info_app("close %s fd:%d\n", file_name, glass_save_fp);
+                    log_info_app("File closed\n");
                     ret = 1;
                     glass_save_fp = -1;
                 }
@@ -327,15 +334,14 @@ UPDATE_GLASS_INFO:
                     log_info_app("mmap failed\n");
                 else
                 {
-                    log_info_app("shared_mem:%p\n", shared_mem);
                     FILE *save_fp = NULL;
                     if (glass_save_fp < 0)
-                        save_fp = fopen("/mnt/snap.jpg", "w+");
+                        save_fp = fopen("/mnt/snap.jpg", "w+e");
 
                     if (glass_save_fp >= 0)
                     {
                         ret = write(glass_save_fp, shared_mem, glass_info.param_len);
-                        log_info_app("write %s ret:%d\n", file_name, ret);
+                        log_info_app("File write returned %d\n", ret);
                         // close(glass_save_fp);
                         // munmap(shared_mem, SHARE_SIZE);
                         ret = 1;
@@ -347,6 +353,7 @@ UPDATE_GLASS_INFO:
                         fflush(save_fp);
                         fclose(save_fp);
                         munmap(shared_mem, SHARE_SIZE);
+                        shared_mem = NULL;
                         ret = 1;
                     }
                     memcpy((char *)&glass_info.parameter, (char *)&ret, sizeof(ret));
@@ -365,7 +372,6 @@ UPDATE_GLASS_INFO:
                     log_info_app("mmap failed\n");
                 else
                 {
-                    log_info_app("shared_mem:%p\n", shared_mem);
                     // FILE *save_fp = NULL;
                     if (glass_save_fp < 0)
                     {
@@ -376,7 +382,7 @@ UPDATE_GLASS_INFO:
                     if (glass_save_fp >= 0)
                     {
                         ret = read(glass_save_fp, shared_mem, glass_info.param_len);
-                        log_info_app("read %s ret:%d\n", file_name, ret);
+                        log_info_app("File read returned %d\n", ret);
                         // close(glass_save_fp);
                     }
                     memcpy((char *)&glass_info.parameter, (char *)&ret, sizeof(ret));
@@ -438,8 +444,6 @@ UPDATE_GLASS_INFO:
             //     continue;
             // }
 
-            // printf("get glass_info.cmd 0x%x. len %d data %s\n",
-            //     glass_info.cmd,glass_info.param_len,glass_info.parameter);
             // Get device info
             // AK_U32 u32devid;
             // for (u32devid = 0; u32devid < g_s32DevCnt; u32devid++)
@@ -541,7 +545,7 @@ void ai_glass_ipi_cmd_sem_init()
 
 int ai_glass_ipi_cmd_fd_open()
 {
-	glass_fd = open("/dev/ak_glass", O_RDWR, 0);
+	glass_fd = open("/dev/ak_glass", O_RDWR | O_CLOEXEC);
     if (glass_fd < 0)
     {
         log_error_app("open ak_glass device fail, run on normal mode\n");
